@@ -1,0 +1,49 @@
+# GateCheck configuration for the bundled ShopNest demo.
+# Copy this file to your own repository and adjust the names to your conventions.
+project: ShopNest API (demo)
+
+include:
+  - sample_app
+
+# Your organisation's auth helpers. `extend_*` appends to the built-in defaults.
+auth:
+  extend_python_dependencies: [get_current_user]
+roles:
+  extend_python_dependencies: [require_admin]
+ownership:
+  extend_functions: [assert_owner]
+  # Tip: adding "for_user" here teaches GateCheck about the scoped OrderRepository
+  # and removes the false positive on /api/orders/{order_id}/tracking.
+
+public_routes:
+  - GET /health
+  - POST /api/auth/login
+
+ai:
+  model: claude-opus-5-5
+  effort: medium
+  cache_file: .gatecheck/ai-cache.json
+
+verify:
+  base_url: http://127.0.0.1:8011          # NEVER point this at production
+  allowed_hosts: [127.0.0.1, localhost]
+  allow_methods: [GET, PUT, PATCH, DELETE] # demo app is in-memory, so writes are safe here
+  delay_ms: 50
+  login:
+    path: /api/auth/login
+    token_field: access_token
+  # Demo-only accounts seeded in sample_app/shopnest/db.py
+  identities:
+    user_a: {username: alice, password: alice-demo-pass}   # attacker (customer)
+    user_b: {username: bob, password: bob-demo-pass}       # victim (customer)
+    admin:  {username: carol, password: carol-demo-pass}
+  attacker: user_a
+  victim: user_b
+  fixtures:            # IDs of records owned by the victim
+    order_id: 1002
+    invoice_id: 5002
+    user_id: 2
+  write_fixtures:      # sacrificial records for PUT/PATCH/DELETE probes
+    user_id: 99
+  bodies:
+    "PUT /api/invoices/{invoice_id}": {note: "gatecheck-probe"}

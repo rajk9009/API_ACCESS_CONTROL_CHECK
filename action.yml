@@ -1,0 +1,52 @@
+name: GateCheck API access control
+description: Find API routes with missing sign-in or permission checks and block new ones in pull requests.
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  path:
+    description: Code base to scan
+    default: "."
+  config:
+    description: Path to .gatecheck.yml
+    default: ".gatecheck.yml"
+  baseline:
+    description: Baseline file of accepted findings
+    default: ".gatecheck/baseline.json"
+  fail-on:
+    description: Fail when a NEW finding is at or above this severity (none|low|medium|high|critical)
+    default: "high"
+  anthropic-api-key:
+    description: Optional. Enables Claude-powered explanations and fixes.
+    required: false
+  comment:
+    description: Post a PR comment
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - shell: bash
+      run: pip install "${{ github.action_path }}[ai]"
+    - shell: bash
+      env:
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+      run: |
+        gatecheck scan "${{ inputs.path }}" --config "${{ inputs.config }}" --baseline "${{ inputs.baseline }}" \
+          --sarif gatecheck.sarif --quiet
+        python -c "import json; from gatecheck.reporters import to_markdown; r=json.load(open('gatecheck-report.json')); open('gatecheck-comment.md','w').write(to_markdown(r, new_only=True))"
+    - shell: bash
+      if: inputs.comment == 'true' && github.event_name == 'pull_request'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh pr comment ${{ github.event.pull_request.number }} --body-file gatecheck-comment.md --edit-last \
+          || gh pr comment ${{ github.event.pull_request.number }} --body-file gatecheck-comment.md
+    - shell: bash
+      run: |
+        gatecheck scan "${{ inputs.path }}" --config "${{ inputs.config }}" --baseline "${{ inputs.baseline }}" \
+          --new-only --fail-on "${{ inputs.fail-on }}" --ai off --quiet --out /tmp/gate.json

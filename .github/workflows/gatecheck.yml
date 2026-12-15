@@ -1,0 +1,73 @@
+name: GateCheck
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write      # post the PR comment
+  security-events: write    # upload SARIF to code scanning
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev,ai]"
+      - run: pytest -q
+
+  access-control-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[ai]"
+
+      - name: Start the API under test (local, in-runner only)
+        run: |
+          nohup uvicorn sample_app.shopnest.main:app --port 8011 > api.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8011/health && break; sleep 1; done
+
+      - name: Static scan + AI review
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}   # optional; built-in guidance is used without it
+        run: gatecheck scan . --baseline .gatecheck/baseline.json --ai auto --sarif gatecheck.sarif --quiet
+
+      - name: Prove exploitability
+        run: gatecheck verify --markdown gatecheck-full.md
+
+      - name: Build PR comment (new findings only)
+        run: python -c "import json; from gatecheck.reporters import to_markdown; r=json.load(open('gatecheck-report.json')); open('gatecheck-comment.md','w').write(to_markdown(r, new_only=True))"
+
+      - name: Comment on the pull request
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr comment ${{ github.event.pull_request.number }} --body-file gatecheck-comment.md --edit-last \
+            || gh pr comment ${{ github.event.pull_request.number }} --body-file gatecheck-comment.md
+
+      - name: Upload SARIF to code scanning
+        uses: github/codeql-action/upload-sarif@v3
+        continue-on-error: true   # needs code scanning enabled (free on public repos)
+        with:
+          sarif_file: gatecheck.sarif
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gatecheck-report
+          path: |
+            gatecheck-report.json
+            gatecheck.sarif
+            gatecheck-full.md
+
+      - name: Fail on new high/critical issues
+        run: gatecheck scan . --baseline .gatecheck/baseline.json --new-only --fail-on high --ai off --quiet --out /tmp/gate.json
