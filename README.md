@@ -21,6 +21,8 @@ Broken access control is #1 in the OWASP Top 10, and BOLA (one user reading anot
 
 ## Quick start (5 minutes)
 
+For every command needed to run the app and the dashboard, and a map of where the dashboard UI lives, see **[GETTING_STARTED.md](GETTING_STARTED.md)**.
+
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev,ai]"
