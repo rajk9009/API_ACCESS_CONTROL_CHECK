@@ -29,3 +29,11 @@ def get_tracking(order_id: int, user: dict = Depends(get_current_user)):
     if order is None:
         raise HTTPException(404, "Not found")
     return {"order_id": order_id, "status": order["status"]}
+
+
+@router.get("/{order_id}/receipt")
+def get_receipt(order_id: int, user: dict = Depends(get_current_user)):
+    order = db.get_order(order_id, owner_id=user["id"])
+    if order is None:
+        raise HTTPException(404, "Not found")
+    return {"order_id": order_id, "card_last4": order["card_last4"]}
