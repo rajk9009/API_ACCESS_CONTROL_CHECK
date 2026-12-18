@@ -4,6 +4,7 @@
     gatecheck verify               replay requests against a test environment
     gatecheck baseline             accept current findings so CI only flags new ones
     gatecheck serve                open the dashboard
+    gatecheck qa ...               security QA: stories -> reviewed test cases -> runs, coverage, defects
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ from pathlib import Path
 from . import __version__
 from .ai_reviewer import Reviewer
 from .config import load_config
+from .qa.cli import add_parser as add_qa_parser
 from .reporters import print_console, write_json, write_markdown, write_sarif
 from .scanner import recompute_stats, scan, should_fail, write_baseline
 from .verifier import VerificationError, Verifier
@@ -73,7 +75,7 @@ def _cmd_serve(a: argparse.Namespace) -> int:
 
     from .server import create_app
 
-    app = create_app(report_path=a.report, config_path=a.config, scan_path=a.path, ai_mode=a.ai)
+    app = create_app(report_path=a.report, config_path=a.config, scan_path=a.path, ai_mode=a.ai, qa_project=a.qa_project)
     print(f"GateCheck dashboard: http://{a.host}:{a.port}")
     uvicorn.run(app, host=a.host, port=a.port, log_level="warning")
     return 0
@@ -93,7 +95,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--baseline", help="Baseline file; findings in it are marked as not new")
     s.add_argument("--new-only", action="store_true", help="Only new findings count toward --fail-on and the PR comment")
     s.add_argument("--fail-on", choices=["none", "info", "low", "medium", "high", "critical"], default="none")
-    s.add_argument("--ai", choices=["auto", "claude", "template", "off"], default="auto")
+    s.add_argument("--ai", choices=["auto", "claude", "openai", "template", "off"], default="auto",
+                   help="auto: use ai.provider from config if its key is set; claude / openai: force a provider")
     s.add_argument("--quiet", action="store_true")
     s.set_defaults(func=_cmd_scan)
 
@@ -113,14 +116,36 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--report", default=DEFAULT_REPORT)
     d.add_argument("--config", default=".gatecheck.yml")
     d.add_argument("--path", default=".", help="Code base to rescan from the dashboard")
-    d.add_argument("--ai", choices=["auto", "claude", "template", "off"], default="auto")
+    d.add_argument("--ai", choices=["auto", "claude", "openai", "template", "off"], default="auto")
     d.add_argument("--host", default="127.0.0.1")
     d.add_argument("--port", type=int, default=8700)
+    d.add_argument("--qa-project", default="qa/reporthub", help="QA project folder shown on the QA screens")
     d.set_defaults(func=_cmd_serve)
+
+    add_qa_parser(sub)
+
+    st = sub.add_parser("ai-status", help="Show which AI provider would be used and whether its key is set")
+    st.add_argument("--config", default=".gatecheck.yml")
+    st.set_defaults(func=_cmd_ai_status)
     return p
 
 
+def _cmd_ai_status(a: argparse.Namespace) -> int:
+    from .llm import status
+    s = status(load_config(a.config).get("ai", {}))
+    print(f"Preferred provider (ai.provider / GATECHECK_AI_PROVIDER): {s['preferred']}")
+    print(f"--ai auto would use: {s['auto_choice'] or 'built-in guidance (no AI, nothing leaves this machine)'}")
+    for name, p in s["providers"].items():
+        extra = "ai" if name == "anthropic" else "openai"
+        sdk = "installed" if p["sdk_installed"] else f'not installed (pip install -e ".[{extra}]")'
+        key = "set" if p["key_found"] else "not set"
+        print(f"  {name:9} model={p['model']:18} key ${p['api_key_env']}: {key:8} SDK: {sdk}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    from .llm import load_dotenv
+    load_dotenv(Path.cwd() / ".env")
     args = build_parser().parse_args(argv)
     return args.func(args)
 

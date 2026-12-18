@@ -47,8 +47,11 @@ DEFAULTS: dict[str, Any] = {
     "sensitive_path_patterns": ["user", "account", "order", "invoice", "payment", "card", "profile", "patient", "salary", "report", "admin", "refund", "document"],
     "gateway_protected_prefixes": [],
     "ai": {
-        "model": "claude-opus-5-5",
-        "effort": "medium",
+        # Which AI writes explanations and fixes when --ai auto: "anthropic" (Claude) or "openai" (GPT).
+        # Keys are read from the environment variable named in api_key_env (or a git-ignored .env file).
+        "provider": "anthropic",
+        "anthropic": {"model": "claude-opus-5-5", "effort": "medium", "api_key_env": "ANTHROPIC_API_KEY"},
+        "openai": {"model": "gpt-6.2-sol", "api_key_env": "OPENAI_API_KEY", "base_url": ""},
         "cache_file": ".gatecheck/ai-cache.json",
     },
     "verify": {

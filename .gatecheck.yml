@@ -4,6 +4,17 @@ project: ShopNest API (demo)
 
 include:
   - sample_app
+exclude:   # built-in defaults, plus ReportHub (the target of `gatecheck qa`, not of this code scan)
+  - "**/node_modules/**"
+  - "**/.venv/**"
+  - "**/venv/**"
+  - "**/.git/**"
+  - "**/tests/**"
+  - "**/test/**"
+  - "**/__pycache__/**"
+  - "**/dist/**"
+  - "**/build/**"
+  - "**/sample_app/reporthub/**"
 
 # Your organisation's auth helpers. `extend_*` appends to the built-in defaults.
 auth:
@@ -20,8 +31,15 @@ public_routes:
   - POST /api/auth/login
 
 ai:
-  model: claude-opus-5-5
-  effort: medium
+  provider: anthropic          # anthropic (Claude) or openai (GPT); used by --ai auto. Override: GATECHECK_AI_PROVIDER
+  anthropic:
+    model: claude-opus-5-5
+    effort: medium
+    api_key_env: ANTHROPIC_API_KEY   # name of the variable that holds the key, never the key itself
+  openai:
+    model: gpt-6.2-sol
+    api_key_env: OPENAI_API_KEY
+    base_url: ""                     # optional: Azure OpenAI or another OpenAI-compatible gateway
   cache_file: .gatecheck/ai-cache.json
 
 verify:

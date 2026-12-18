@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import llm
 from .ai_reviewer import Reviewer
 from .config import load_config
 from .reporters import to_markdown, to_sarif, write_json
@@ -19,7 +20,8 @@ from .verifier import VerificationError, Verifier
 STATIC = Path(__file__).parent / "dashboard"
 
 
-def create_app(report_path: str, config_path: str, scan_path: str = ".", ai_mode: str = "auto") -> FastAPI:
+def create_app(report_path: str, config_path: str, scan_path: str = ".", ai_mode: str = "auto",
+               qa_project: str | None = None) -> FastAPI:
     app = FastAPI(title="GateCheck dashboard", docs_url=None, redoc_url=None)
     lock = threading.Lock()
     state: dict[str, Any] = {"report": None}
@@ -72,11 +74,14 @@ def create_app(report_path: str, config_path: str, scan_path: str = ".", ai_mode
     def get_settings() -> dict:
         c = cfg()
         v = c["verify"]
+        reviewer = Reviewer(c, mode=ai_mode)
         return {
             "project": c.get("project"),
             "scan_path": str(Path(scan_path).resolve()),
-            "ai_mode": Reviewer(c, mode=ai_mode).mode,
-            "ai_model": c.get("ai", {}).get("model"),
+            "ai_mode": reviewer.mode,
+            "ai_provider": reviewer.provider,
+            "ai_model": llm.provider_cfg(c.get("ai", {}), reviewer.provider)["model"] if reviewer.provider else None,
+            "ai_status": llm.status(c.get("ai", {})),
             "verify": {"base_url": v["base_url"], "allowed_hosts": v["allowed_hosts"],
                        "allow_methods": v["allow_methods"], "identities": sorted(v["identities"].keys()),
                        "attacker": v.get("attacker"), "victim": v.get("victim")},
@@ -118,6 +123,10 @@ def create_app(report_path: str, config_path: str, scan_path: str = ".", ai_mode
     @app.get("/api/export/markdown")
     def export_markdown() -> dict:
         return {"markdown": to_markdown(load())}
+
+    if qa_project:
+        from .qa.routes import add_qa_routes
+        add_qa_routes(app, qa_project, lock)
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app

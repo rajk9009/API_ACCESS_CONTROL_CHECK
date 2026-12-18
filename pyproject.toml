@@ -19,6 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 ai = ["anthropic>=2.21"]
+openai = ["openai>=2"]
 dev = ["pytest>=8"]
 
 [project.scripts]

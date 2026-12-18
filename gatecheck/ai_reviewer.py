@@ -1,7 +1,8 @@
 """AI review of findings.
 
-* mode "claude": ask Claude to read the handler, judge the finding, rate data
-  sensitivity and draft a minimal fix in the project's own conventions.
+* mode "claude" / "openai" (or "auto"): ask the configured AI provider (see llm.py) to read
+  the handler, judge the finding, rate data sensitivity and draft a minimal fix in the
+  project's own conventions.
 * mode "template": deterministic explanation + fix (no network, no data leaves
   the machine). Used when AI is off, unavailable, or a call fails.
 
@@ -11,7 +12,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from pathlib import Path
 from typing import Any, Literal, Optional
 
@@ -139,21 +139,11 @@ def template_review(f: dict[str, Any], cfg: dict) -> dict[str, Any]:
     }
 
 
-# ----------------------------------------------------------------------------- claude
-def _claude_available() -> bool:
-    try:
-        import anthropic  # noqa: F401
-    except ImportError:
-        return False
-    return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")
-                or (Path.home() / ".config" / "anthropic").exists())
+# ----------------------------------------------------------------------------- AI provider (Claude or GPT)
+def ai_review(f: dict[str, Any], cfg: dict, provider: str) -> Optional[dict[str, Any]]:
+    """Ask the configured AI provider for a review. Returns None on refusal or any API problem."""
+    from . import llm
 
-
-def claude_review(f: dict[str, Any], cfg: dict) -> Optional[dict[str, Any]]:
-    """Ask Claude for a review. Returns None on refusal or any API problem."""
-    import anthropic
-
-    AIReview = _model_classes()
     r = f["route"]
     conventions = {
         "auth_helpers": cfg["auth"], "role_helpers": cfg["roles"], "ownership_helpers": cfg["ownership"],
@@ -164,41 +154,22 @@ def claude_review(f: dict[str, Any], cfg: dict) -> Optional[dict[str, Any]]:
         f"<conventions>{json.dumps(conventions)}</conventions>\n"
         f"<handler_source>\n{r.get('source', '')}\n</handler_source>"
     )
-    ai_cfg = cfg.get("ai", {})
-    client = anthropic.Anthropic()
-    try:
-        response = client.beta.messages.parse(
-            model=ai_cfg.get("model", "claude-opus-5-5"),
-            max_tokens=16000,
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
-            output_config={"effort": ai_cfg.get("effort", "medium")},
-            system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": user_msg}],
-            output_format=AIReview,
-        )
-    except anthropic.AuthenticationError:
+    result = llm.structured(provider, SYSTEM_PROMPT, user_msg, _model_classes(), cfg.get("ai", {}))
+    if result is None:
         return None
-    except anthropic.RateLimitError:
-        return None
-    except anthropic.APIStatusError:
-        return None
-    except anthropic.APIConnectionError:
-        return None
-    if response.stop_reason == "refusal" or response.parsed_output is None:
-        return None
-    out = response.parsed_output.model_dump()
-    out["source"] = f"claude:{response.model}"
+    out, source = result
+    out["source"] = source
     return out
 
 
 # ----------------------------------------------------------------------------- cache + entry point
 class Reviewer:
     def __init__(self, cfg: dict, mode: str = "auto", cache_dir: Optional[Path] = None):
+        from . import llm
+
         self.cfg = cfg
-        if mode == "auto":
-            mode = "claude" if _claude_available() else "template"
-        self.mode = mode
+        self.provider = llm.choose(mode, cfg.get("ai", {})) if mode not in ("template", "off") else None
+        self.mode = "ai" if self.provider else ("off" if mode == "off" else "template")
         cache_rel = cfg.get("ai", {}).get("cache_file", ".gatecheck/ai-cache.json")
         self.cache_path = (cache_dir or Path.cwd()) / cache_rel
         self.cache: dict[str, Any] = {}
@@ -209,23 +180,26 @@ class Reviewer:
                 self.cache = {}
 
     def _key(self, f: dict[str, Any]) -> str:
-        raw = f"{f['rule_id']}|{f['route']['key']}|{f['route'].get('source', '')}"
+        from . import llm
+
+        model = llm.provider_cfg(self.cfg.get("ai", {}), self.provider)["model"] if self.provider else ""
+        raw = f"{self.provider}|{model}|{f['rule_id']}|{f['route']['key']}|{f['route'].get('source', '')}"
         return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
     def review(self, f: dict[str, Any]) -> dict[str, Any]:
         if self.mode == "off":
             return template_review(f, self.cfg)
         key = self._key(f)
-        if self.mode == "claude":
+        if self.mode == "ai":
             if key in self.cache:
                 return self.cache[key]
-            result = claude_review(f, self.cfg)
+            result = ai_review(f, self.cfg, self.provider)
             if result is not None:
                 self.cache[key] = result
                 self._save()
                 return result
             fallback = template_review(f, self.cfg)
-            fallback["note"] = "Claude review unavailable; showing built-in guidance."
+            fallback["note"] = f"{'Claude' if self.provider == 'anthropic' else 'GPT'} review unavailable (run: gatecheck ai-status); showing built-in guidance."
             return fallback
         return template_review(f, self.cfg)
 

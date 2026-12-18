@@ -1,0 +1,51 @@
+# GateCheck QA project: ReportHub demo
+project: ReportHub
+requirements: requirements.md
+roles: roles.yml
+openapi: openapi.json
+
+ai:
+  provider: anthropic          # anthropic (Claude) or openai (GPT); used by --ai auto. Override: GATECHECK_AI_PROVIDER
+  anthropic: {model: claude-opus-5-5, effort: medium, api_key_env: ANTHROPIC_API_KEY}
+  openai: {model: gpt-6.2-sol, api_key_env: OPENAI_API_KEY, base_url: ""}
+  cache_file: .ai-cache.json
+
+# Builds under test. Each must be an isolated QA copy, never production.
+builds:
+  v1: http://127.0.0.1:8021
+  v2: http://127.0.0.1:8022
+allowed_hosts: [127.0.0.1, localhost, testserver]
+reset_path: /__qa/reset        # called before every run so results repeat
+delay_ms: 20
+timeout_s: 5
+
+login:
+  path: /api/auth/login
+  token_field: access_token
+  logout_path: /api/auth/logout
+  ttl_field: ttl_seconds        # QA builds only: lets session tests request an expired token
+
+# Test users: one per role per organization (fictional demo accounts)
+identities:
+  editor_a:  {username: editor_a,  password: editor_a-demo-pass,  role: editor,  tenant: org_a}
+  manager_a: {username: manager_a, password: manager_a-demo-pass, role: manager, tenant: org_a}
+  editor_b:  {username: editor_b,  password: editor_b-demo-pass,  role: editor,  tenant: org_b}
+  manager_b: {username: manager_b, password: manager_b-demo-pass, role: manager, tenant: org_b}
+
+# How the generator creates records it needs for a test
+resource:
+  name: report
+  id_field: id
+  create: {title: "QA test report", body: "Fictional content for a security test."}
+  states:
+    submitted: submit           # reach "submitted" by calling the submit action
+  # fields a client must never be able to set when creating a record
+  protected_fields:
+    status: approved
+    org_id: "{other_tenant}"
+    author: someone_else
+    approved_by: someone_else
+
+defects:
+  project_key: QA
+  component: ReportHub API

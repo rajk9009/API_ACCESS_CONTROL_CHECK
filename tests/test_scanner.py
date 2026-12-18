@@ -24,7 +24,7 @@ def test_fastapi_routes_resolve_include_prefixes(shopnest):
     assert "GET /api/orders/{order_id}" in keys
     assert "PUT /api/invoices/{invoice_id}" in keys
     assert "GET /api/admin/reports/revenue" in keys
-    assert report["stats"]["routes"] == 16
+    assert report["stats"]["routes"] == 17  # includes the receipt endpoint added in PR #1
 
 
 def test_every_planted_flaw_is_found(shopnest):

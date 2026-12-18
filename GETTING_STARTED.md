@@ -10,6 +10,7 @@ GateCheck runs as two separate local servers:
 |---|---|---|---|
 | **ShopNest demo API**: a deliberately vulnerable app for GateCheck to test | 8011 | http://127.0.0.1:8011/docs | `uvicorn sample_app.shopnest.main:app --port 8011` |
 | **GateCheck dashboard**: the GateCheck UI | 8700 | http://127.0.0.1:8700 | `gatecheck serve` |
+| **ReportHub v1 / v2**: the QA demo API, two builds (section 10) | 8021 / 8022 | http://127.0.0.1:8021/docs | `uvicorn sample_app.reporthub.main:app_v1 --port 8021` |
 
 Opening http://127.0.0.1:8011/ shows `{"detail":"Not Found"}`. That's expected, because the demo API has no home page. Use `/docs` to browse its endpoints, or open the dashboard on port 8700.
 
@@ -60,7 +61,7 @@ source venv/bin/activate
 ```bash
 gatecheck scan . --ai template
 ```
-On the `main` branch you should see **16 routes, 8 findings (4 critical, 4 high), 1 suppressed**. A branch that adds endpoints, such as the PR demo branch, shows more.
+On the `main` branch you should see **17 routes, 8 findings (4 critical, 4 high), 1 suppressed**. The 17th route is the order receipt endpoint merged from the PR demo; it is protected, so it adds no finding. A branch that adds endpoints shows more.
 
 **Prove the findings.** Optional; you can also click **Verify all** in the dashboard:
 ```bash
@@ -103,26 +104,77 @@ Header buttons:
 ```bash
 pytest -q
 ```
-Expected result: **22 passed**.
+Expected result: **29 passed** (7 of them cover GateCheck QA).
 
-## 6. Optional: AI review with Claude
+## 6. Optional: AI with Claude or GPT
 
-Without a key, GateCheck uses built-in explanations and no code leaves your machine. To have Claude write the explanation and fix for each finding:
+Without a key, GateCheck uses built-in explanations and no code leaves your machine. With a key, an AI writes the explanation and fix for each finding (code scan) and reads the user stories (GateCheck QA). You can use **Anthropic (Claude)** or **OpenAI (GPT)**.
+
+**Step 1: install the SDK for your provider**
 
 ```bash
 pip install -e ".[dev,ai]"
 ```
 ```bash
-export ANTHROPIC_API_KEY="your-key-from-console.anthropic.com"
+pip install -e ".[dev,openai]"
 ```
+(The first is Claude, the second is GPT. Install both if you want to switch.)
+
+**Step 2: give GateCheck the key.** Copy the example file and fill in the key. `.env` is git-ignored and loaded automatically when GateCheck starts.
+
 ```bash
-gatecheck scan . --ai claude && gatecheck serve --ai claude
+cp .env.example .env
 ```
 
-- **What's sent:** only the flagged handler's code and its route details, never the whole repository.
-- **Model:** set in `.gatecheck.yml` under `ai: model:`.
-- **Cache:** responses are cached in `.gatecheck/ai-cache.json`.
-- **Never commit the key.** The `--ai` option takes `auto` (Claude if a key is found, otherwise templates), `claude`, `template` or `off`.
+Or export it in your terminal instead:
+
+```bash
+export OPENAI_API_KEY="your-openai-key"
+```
+```bash
+export ANTHROPIC_API_KEY="your-anthropic-key"
+```
+
+For Claude you can skip the key and sign in once with `ant auth login`.
+
+**Step 3: choose the provider.** Any one of these, strongest first:
+
+| How | Example |
+|---|---|
+| Command-line flag | `gatecheck scan . --ai openai` or `--ai claude` (also `gatecheck qa plan --ai openai`) |
+| Environment variable / `.env` | `GATECHECK_AI_PROVIDER=openai` |
+| Config file | `ai: provider: openai` in `.gatecheck.yml` (code scan) and `qa/reporthub/qa.yml` (QA) |
+
+With `--ai auto` (the default), GateCheck uses the preferred provider if its key is set, otherwise the other one, otherwise built-in guidance.
+
+**Step 4: check what will be used.** This shows the provider, model and whether each key is set (never the key itself):
+
+```bash
+gatecheck ai-status
+```
+
+Then run as usual, for example `gatecheck scan . && gatecheck serve`. The dashboard's Settings screen shows the same status.
+
+**Settings in `.gatecheck.yml` / `qa.yml`:**
+
+```yaml
+ai:
+  provider: anthropic            # or openai
+  anthropic:
+    model: claude-opus-5-5
+    effort: medium
+    api_key_env: ANTHROPIC_API_KEY   # the NAME of the variable holding the key
+  openai:
+    model: gpt-6.2-sol
+    api_key_env: OPENAI_API_KEY
+    base_url: ""                     # optional: Azure OpenAI or another OpenAI-compatible gateway
+```
+
+- **Never put a key in these files.** They only name the variable that holds it, and the repository is public.
+- **What's sent:** for the code scan, only the flagged handler's code and its route details; for QA, only `requirements.md`, the role names and the API action names. Never the whole repository.
+- **Cache:** responses are cached in `.gatecheck/ai-cache.json` (QA: `qa/reporthub/.ai-cache.json`), per provider and model.
+- **If a call fails or is refused,** GateCheck falls back to built-in guidance and says so; run `gatecheck ai-status` to see why.
+- The `--ai` option takes `auto`, `claude`, `openai`, `template` (QA: `heuristic`) or `off`.
 
 ## 7. Other useful commands
 
@@ -202,6 +254,77 @@ gatecheck/
 | `sample_app/shopnest/` | The vulnerable demo API. `sample_app/README.md` lists the planted flaws. |
 | `.gatecheck/baseline.json` | Accepted findings, so CI flags only new ones |
 | `docs/` | `UI_UX.md` (dashboard design), `DEMO_SCRIPT.md` (pitch), `TOOLS.md` (tools used) |
+
+## 10. GateCheck QA: security testing from user stories
+
+GateCheck QA reads user stories, roles and the API spec, then tests an isolated QA build. The demo project is in `qa/reporthub/`:
+
+| File | What it is |
+|---|---|
+| `requirements.md` | User stories with acceptance criteria (one is deliberately vague) |
+| `roles.yml` | Roles and the tenant (organization) field |
+| `openapi.json` | The API spec, exported from ReportHub |
+| `qa.yml` | Builds under test, allowed hosts, test users, reset endpoint, Jira project key |
+| `review.json` | QA's approvals and answers (created on first review; commit it) |
+| `runs/`, `plan.json` | Run results and the generated plan (git-ignored) |
+
+### Start the two builds (terminals 1 and 2)
+
+```bash
+source venv/bin/activate
+uvicorn sample_app.reporthub.main:app_v1 --port 8021
+```
+
+```bash
+source venv/bin/activate
+uvicorn sample_app.reporthub.main:app_v2 --port 8022
+```
+
+### Run the pipeline (terminal 3)
+
+```bash
+gatecheck qa plan                    # stories -> rules + questions -> test cases (Claude or GPT if a key is set, else built-in reader)
+gatecheck qa questions               # unclear criteria and their answer options
+gatecheck qa answer Q-01 0           # "No: the approver must not be the author" -> adds a self-approval test
+gatecheck qa answer Q-02 0
+gatecheck qa answer Q-03 0
+gatecheck qa approve --all           # or approve / reject case by case in the dashboard
+gatecheck qa run --build v1
+gatecheck qa run --build v2
+gatecheck qa compare v1 v2           # fixed / regressed / still failing
+gatecheck qa coverage --run v2       # rule and endpoint gaps, role x action matrix
+gatecheck qa defects --run v2        # Jira-ready Markdown + create-issue JSON in qa/reporthub/runs/v2-defects/
+gatecheck qa ci-summary --run v2 --against v1 --fail-on new   # CI gate: exit 1 only on new failures
+```
+
+All commands default to `--project qa/reporthub`. Then open the screens with `gatecheck serve` and go to http://127.0.0.1:8700/qa (or **Security QA** in the left menu).
+
+Shortcut that does all of the above on a scratch copy and opens the dashboard:
+
+```bash
+PY=venv/bin/python ./scripts/qa_demo.sh
+```
+
+### QA screens
+
+| Screen | What it shows |
+|---|---|
+| ① Requirements | Each story with the rules read from it, and the open questions with answer buttons |
+| ② Review queue | Generated cases with filters; approve or reject, click a row for its steps |
+| ③ Runs | Run a build; results with masked request/response evidence per step |
+| ④ Compare builds | Fixed, regressed, still failing between two runs |
+| ⑤ Coverage | Role × action matrix, rule coverage, endpoint gaps, open questions |
+| ⑥ Defects & CI | Jira-ready defects (copy or download JSON) and the CI summary |
+
+UI files: `gatecheck/dashboard/qa.html`, `gatecheck/dashboard/qa.js`. API: `gatecheck/qa/routes.py` (all under `/api/qa/`).
+
+### Safety
+
+- Only hosts in `allowed_hosts` in `qa.yml` are contacted, so production is never tested.
+- Test data is reset before every case through `/__qa/reset`, which exists only in QA builds.
+- Tokens are never stored; request and response bodies in evidence are masked.
+- Defects are written to files. GateCheck never files them in Jira itself.
+- The AI reader (Claude or GPT, see section 6) sends only `requirements.md`, the role names and the API action names. With no AI key, or with `--ai off`, nothing leaves the machine.
 
 ## Troubleshooting
 

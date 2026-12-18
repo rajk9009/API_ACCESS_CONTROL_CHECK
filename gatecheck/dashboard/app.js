@@ -161,7 +161,8 @@
       <div class="grid two">
         <div class="card"><h2>Scan</h2><dl class="kv">
           <dt>Code base</dt><dd class="mono">${esc(s.scan_path)}</dd>
-          <dt>AI review</dt><dd>${s.ai_mode === "claude" ? `Claude (<code>${esc(s.ai_model)}</code>)` : "Built-in guidance (no code leaves this machine)"}</dd>
+          <dt>AI review</dt><dd>${s.ai_mode === "ai" ? `${s.ai_provider === "openai" ? "OpenAI GPT" : "Anthropic Claude"} (<code>${esc(s.ai_model)}</code>)` : "Built-in guidance (no code leaves this machine)"}</dd>
+          <dt>AI providers</dt><dd>${Object.entries((s.ai_status || {}).providers || {}).map(([n, p]) => `${n === "openai" ? "OpenAI" : "Anthropic"}: key in <code>${esc(p.api_key_env)}</code> ${p.key_found ? "is set" : "is not set"}${p.sdk_installed ? "" : ", SDK not installed"}`).join("<br>")}<br><span class="refs">Choose with <code>ai.provider</code> in .gatecheck.yml, or <code>--ai claude</code> / <code>--ai openai</code></span></dd>
           <dt>Public routes</dt><dd>${(s.public_routes || []).map((p) => `<code>${esc(p)}</code>`).join("<br>")}</dd></dl></div>
         <div class="card"><h2>Exploit verification</h2><dl class="kv">
           <dt>Target</dt><dd class="mono">${esc(v.base_url)}</dd>
@@ -208,7 +209,7 @@
       <h3>Why it matters</h3>
       <div class="ai-meta">${ai.data_sensitivity ? `<span class="badge">🔒 ${esc(SENS[ai.data_sensitivity] || ai.data_sensitivity)}</span>` : ""}
         ${ai.verdict ? `<span class="badge">${esc(ai.verdict.replaceAll("_", " "))}</span>` : ""}${ai.confidence != null ? `<span class="badge">confidence ${ai.confidence}%</span>` : ""}
-        <span class="badge">${ai.source && ai.source.startsWith("claude") ? "✨ AI review (" + esc(ai.source.split(":")[1] || "Claude") + ")" : "Built-in guidance"}</span></div>
+        <span class="badge">${ai.source && ai.source.includes(":") ? "✨ AI review (" + esc(ai.source.split(":").slice(1).join(":")) + ")" : "Built-in guidance"}</span></div>
       <p>${esc(ai.explanation || f.message)}</p>
       ${ai.abuse_scenario ? `<p><b>How it could be abused:</b> ${esc(ai.abuse_scenario)}</p>` : ""}
       ${ai.note ? `<p class="refs">${esc(ai.note)}</p>` : ""}

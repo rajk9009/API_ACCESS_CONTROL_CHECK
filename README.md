@@ -36,13 +36,13 @@ uvicorn sample_app.shopnest.main:app --port 8011 &     # the API under test (loc
 gatecheck scan .                                       # static scan + review -> gatecheck-report.json
 gatecheck verify                                       # prove exploitability against 127.0.0.1:8011
 gatecheck serve                                        # dashboard on http://127.0.0.1:8700
-pytest -q                                              # 22 tests
+pytest -q                                              # 29 tests
 ```
 
-Expected result on the bundled demo: **16 routes, 8 findings, 7 proven exploitable, 1 correctly marked "not reproduced" (a false positive the verifier filters out), 1 suppressed with a reviewed reason.**
+Expected result on the bundled demo: **17 routes, 8 findings, 7 proven exploitable, 1 correctly marked "not reproduced" (a false positive the verifier filters out), 1 suppressed with a reviewed reason.**
 
-### AI review (optional)
-Set `ANTHROPIC_API_KEY` (or sign in with `ant auth login`) and run `gatecheck scan . --ai claude`. GateCheck sends **only the flagged handler and route facts** to Claude (`claude-opus-5-5`, configurable in `.gatecheck.yml`) and gets back a structured verdict, data-sensitivity rating, plain-English explanation and a minimal fix in your project's own conventions. Results are cached in `.gatecheck/ai-cache.json`. Server-side refusal fallback is enabled (`fallbacks: "default"`). Without a key, or with `--ai template`, built-in guidance is used and **no code leaves the machine**.
+### AI review (optional): Claude or GPT
+GateCheck can use **Anthropic Claude** (`claude-opus-5-5`) or **OpenAI GPT** for its AI steps. Put the key in a git-ignored `.env` (see `.env.example`) or your environment, then pick the provider with `--ai claude` / `--ai openai`, `GATECHECK_AI_PROVIDER`, or `ai.provider` in `.gatecheck.yml`; `gatecheck ai-status` shows which one will be used. GateCheck sends **only the flagged handler and route facts** and gets back a structured verdict, data-sensitivity rating, plain-English explanation and a minimal fix in your project's own conventions. Results are cached in `.gatecheck/ai-cache.json`. With Claude, server-side refusal fallback is enabled (`fallbacks: "default"`). Without a key, or with `--ai template`, built-in guidance is used and **no code leaves the machine**. Details: [GETTING_STARTED.md](GETTING_STARTED.md#6-optional-ai-with-claude-or-gpt).
 
 ## Use it in CI
 
@@ -71,10 +71,30 @@ Everything organisation-specific lives in [.gatecheck.yml](.gatecheck.yml): the 
 * Mutating probes use sacrificial `write_fixtures`; secrets in captured responses are masked.
 * The dashboard binds to `127.0.0.1`; the scanner never executes the scanned code.
 
+## GateCheck QA: requirements-driven security testing
+
+The code scan finds missing checks in source code. **GateCheck QA** starts from the other end: the user stories. It turns them into access rules, asks QA about anything unclear, generates positive and negative test cases, runs the approved ones against an isolated QA build, compares builds and writes Jira-ready defects.
+
+```
+ User stories ─▶ ① Rules + questions ─▶ ② Test cases ─▶ ③ QA review ─▶ ④ Run on a build ─▶ ⑤ Compare · coverage ─▶ ⑥ Jira defects · CI gate
+ roles.yml        Claude/GPT or built-in role · tenant ·    approve /       reset data, run      fixed / regressed /     masked evidence,
+ openapi.json     reader; vague text     workflow · session  reject          as each test user    still failing; gaps     pass/fail exit code
+                  becomes a question     · input cases
+```
+
+```bash
+./scripts/qa_demo.sh       # starts ReportHub v1 (8021) and v2 (8022), runs the pipeline, opens http://127.0.0.1:8700/qa
+```
+
+On the bundled ReportHub demo: **4 stories → 9 rules + 3 questions → 26 cases; v1 fails 7, v2 fails 3 (4 fixed, 0 regressed); 2 defects.** Commands, screens and file map: [GETTING_STARTED.md](GETTING_STARTED.md#10-gatecheck-qa-security-testing-from-user-stories). Answer key: [sample_app/reporthub/README.md](sample_app/reporthub/README.md).
+
 ## Project layout
 ```
 gatecheck/            scanner package (parsers/, rules.py, ai_reviewer.py, verifier.py, reporters.py, cli.py, server.py, dashboard/)
+gatecheck/qa/         GateCheck QA (requirements.py, generator.py, runner.py, service.py, defects.py, cli.py, routes.py)
 sample_app/shopnest/  deliberately vulnerable FastAPI demo API (answer key in sample_app/README.md)
+sample_app/reporthub/ multi-tenant demo API with builds v1 and v2, the target of GateCheck QA
+qa/reporthub/         QA project: requirements.md, roles.yml, openapi.json, qa.yml
 examples/             Flask and Express snippets for multi-framework scanning
 tests/                pytest suite (static + dynamic)
 docs/                 TOOLS.md, UI_UX.md, DEMO_SCRIPT.md

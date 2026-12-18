@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GateCheck QA</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%235b8cff' d='M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css">
+  <style>
+    .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+    .pill.pass { color: var(--ok); background: var(--ok-bg); } .pill.fail { color: var(--crit); background: var(--crit-bg); }
+    .pill.inconclusive, .pill.pending { color: var(--med); background: var(--med-bg); } .pill.approved { color: var(--ok); background: var(--ok-bg); }
+    .pill.rejected, .pill.not_run { color: var(--muted); background: var(--na-bg); }
+    .pill.allow { color: var(--ok); background: var(--ok-bg); } .pill.deny { color: var(--crit); background: var(--crit-bg); }
+    .story { margin-bottom: 14px; } .story .crit { color: var(--muted); font-size: 14px; margin: 4px 0 0 0; padding-left: 18px; }
+    .rule { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; border-top: 1px dashed var(--border); font-size: 14px; flex-wrap: wrap; }
+    .q { border: 1px solid var(--med); border-radius: 10px; padding: 12px 14px; margin-top: 10px; background: var(--med-bg); }
+    .q.answered { border-color: var(--border); background: var(--panel-2); }
+    .q .opts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .q .opts .btn.chosen { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+    .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+    select { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font: inherit; }
+    .steps { counter-reset: s; list-style: none; padding: 0; margin: 0; }
+    .steps li { counter-increment: s; padding: 8px 0 8px 34px; position: relative; border-bottom: 1px solid var(--border); font-size: 14px; }
+    .steps li::before { content: counter(s); position: absolute; left: 0; top: 8px; width: 24px; height: 24px; border-radius: 50%; background: var(--panel-2); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+    .steps li.test::before { background: var(--accent); color: var(--accent-ink); }
+    .bucket h2 { display: flex; gap: 8px; align-items: center; }
+    .mx td, .mx th { text-align: center; } .mx td:first-child, .mx th:first-child { text-align: left; }
+    .mx .c { display: inline-block; min-width: 92px; padding: 5px 8px; border-radius: 8px; font-size: 12px; font-weight: 600; }
+    .mx .c.none { background: var(--na-bg); color: var(--muted); font-weight: 500; } .mx .c.ok { background: var(--ok-bg); color: var(--ok); }
+    .mx .c.bad { background: var(--crit); color: #fff; } .mx .c.some { background: var(--low-bg); color: var(--low); }
+    pre.md { background: var(--code-bg); color: var(--code-ink); padding: 14px; border-radius: 10px; overflow: auto; max-height: 420px; white-space: pre-wrap; margin: 8px 0 0; }
+    .muted { color: var(--muted); } .small { font-size: 13px; }
+    .layout > main { min-width: 0; }
+    input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true" class="logo"><path d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5z"/><path class="tick" d="m8.5 12 2.5 2.5 4.5-5"/></svg>
+      <div>
+        <div class="brand-name">GateCheck QA</div>
+        <div class="brand-sub" id="project">Loading…</div>
+      </div>
+    </div>
+    <div class="scan-meta" id="meta"></div>
+    <div class="actions">
+      <a class="btn" href="/" title="Static code scan dashboard">← Code scan</a>
+      <button class="btn" id="btn-replan" title="Read the requirements again and regenerate test cases">⟳ Re-read requirements</button>
+      <button class="btn icon" id="btn-theme" aria-label="Toggle light/dark theme">◐</button>
+    </div>
+  </header>
+  <div class="layout">
+    <nav class="sidenav" aria-label="QA sections">
+      <a href="#/requirements" data-view="requirements">① <span>Requirements</span> <b class="count" id="nav-q"></b></a>
+      <a href="#/review" data-view="review">② <span>Review queue</span> <b class="count" id="nav-pending"></b></a>
+      <a href="#/runs" data-view="runs">③ <span>Runs</span></a>
+      <a href="#/compare" data-view="compare">④ <span>Compare builds</span></a>
+      <a href="#/coverage" data-view="coverage">⑤ <span>Coverage</span></a>
+      <a href="#/defects" data-view="defects">⑥ <span>Defects &amp; CI</span></a>
+    </nav>
+    <main id="main" tabindex="-1"></main>
+  </div>
+  <aside class="drawer" id="drawer" aria-hidden="true" role="dialog" aria-label="Details">
+    <div class="drawer-inner" id="drawer-body"></div>
+  </aside>
+  <div class="scrim" id="scrim" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/static/qa.js"></script>
+</body>
+</html>

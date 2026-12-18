@@ -1,0 +1,9 @@
+# Role definitions for ReportHub (fictional)
+roles:
+  editor:
+    description: Writes and submits reports for their own organization.
+  manager:
+    description: Reviews and approves reports for their own organization.
+tenants:
+  key: org_id                 # field on records that names the organization
+  values: [org_a, org_b]
